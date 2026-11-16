@@ -675,6 +675,7 @@ function verifyKey(key, auto)
     end
     state.busy = false
     destroyGui()
+    G.__KnearViaLoader = true -- beri tahu script utama: jalan lewat loader (tidak perlu salinan autoexec sendiri)
     local ok, e = pcall(fn)
     if not ok then warn("[K NEAR] " .. tostring(e)) end
 end
