@@ -1,15 +1,14 @@
 local CONFIG = {
-    API = "https://knear-license.lomaribesar.workers.dev/v1",   -- tanpa garis miring di akhir
+    API = "https://knear-license.lomaribesar.workers.dev/v1", -- tanpa garis miring di akhir
     DISCORD = "https://discord.gg/jJrdZRaJqV",
     KEYFILE = "knear_key.txt",
     PREFFILE = "knear_loader.json",
-    VERSION = "v2.0",
+    VERSION = "v3.0",
 }
 
 local G = (getgenv and getgenv()) or _G
 
--- ANTI DOBEL: autoexec / executor bisa memanggil loader ini 3x+ saat game dibuka.
--- Kunci dipasang sebelum ada yield apa pun, jadi eksekusi ke-2 dst. langsung keluar.
+-- ANTI DOBEL
 do
     local n = tick()
     if type(G.__KnearLoader) == "number" and n - G.__KnearLoader < 30 then return end
@@ -17,7 +16,6 @@ do
 end
 
 if not game:IsLoaded() then game.Loaded:Wait() end
-
 local Players = game:GetService("Players")
 local HttpService = game:GetService("HttpService")
 local UserInputService = game:GetService("UserInputService")
@@ -25,58 +23,42 @@ local TweenService = game:GetService("TweenService")
 while not Players.LocalPlayer do task.wait() end
 
 ---------------------------------------------------------------------
--- SHA-256 (murni Luau) untuk membuat HWID
+-- SHA-256 (untuk HWID)
 ---------------------------------------------------------------------
 local SHA_K = {
-        0x428a2f98, 0x71374491, 0xb5c0fbcf, 0xe9b5dba5, 0x3956c25b, 0x59f111f1, 0x923f82a4, 0xab1c5ed5,
-        0xd807aa98, 0x12835b01, 0x243185be, 0x550c7dc3, 0x72be5d74, 0x80deb1fe, 0x9bdc06a7, 0xc19bf174,
-        0xe49b69c1, 0xefbe4786, 0x0fc19dc6, 0x240ca1cc, 0x2de92c6f, 0x4a7484aa, 0x5cb0a9dc, 0x76f988da,
-        0x983e5152, 0xa831c66d, 0xb00327c8, 0xbf597fc7, 0xc6e00bf3, 0xd5a79147, 0x06ca6351, 0x14292967,
-        0x27b70a85, 0x2e1b2138, 0x4d2c6dfc, 0x53380d13, 0x650a7354, 0x766a0abb, 0x81c2c92e, 0x92722c85,
-        0xa2bfe8a1, 0xa81a664b, 0xc24b8b70, 0xc76c51a3, 0xd192e819, 0xd6990624, 0xf40e3585, 0x106aa070,
-        0x19a4c116, 0x1e376c08, 0x2748774c, 0x34b0bcb5, 0x391c0cb3, 0x4ed8aa4a, 0x5b9cca4f, 0x682e6ff3,
-        0x748f82ee, 0x78a5636f, 0x84c87814, 0x8cc70208, 0x90befffa, 0xa4506ceb, 0xbef9a3f7, 0xc67178f2,
+0x428a2f98,0x71374491,0xb5c0fbcf,0xe9b5dba5,0x3956c25b,0x59f111f1,0x923f82a4,0xab1c5ed5,0xd807aa98,0x12835b01,0x243185be,0x550c7dc3,0x72be5d74,0x80deb1fe,0x9bdc06a7,0xc19bf174,
+0xe49b69c1,0xefbe4786,0x0fc19dc6,0x240ca1cc,0x2de92c6f,0x4a7484aa,0x5cb0a9dc,0x76f988da,0x983e5152,0xa831c66d,0xb00327c8,0xbf597fc7,0xc6e00bf3,0xd5a79147,0x06ca6351,0x14292967,
+0x27b70a85,0x2e1b2138,0x4d2c6dfc,0x53380d13,0x650a7354,0x766a0abb,0x81c2c92e,0x92722c85,0xa2bfe8a1,0xa81a664b,0xc24b8b70,0xc76c51a3,0xd192e819,0xd6990624,0xf40e3585,0x106aa070,
+0x19a4c116,0x1e376c08,0x2748774c,0x34b0bcb5,0x391c0cb3,0x4ed8aa4a,0x5b9cca4f,0x682e6ff3,0x748f82ee,0x78a5636f,0x84c87814,0x8cc70208,0x90befffa,0xa4506ceb,0xbef9a3f7,0xc67178f2,
 }
-local SHA_H = {
-        0x6a09e667, 0xbb67ae85, 0x3c6ef372, 0xa54ff53a, 0x510e527f, 0x9b05688c, 0x1f83d9ab, 0x5be0cd19,
-}
+local SHA_H = { 0x6a09e667,0xbb67ae85,0x3c6ef372,0xa54ff53a,0x510e527f,0x9b05688c,0x1f83d9ab,0x5be0cd19 }
 local function sha256(msg)
     local band, bxor, bnot, rrot, rshift = bit32.band, bit32.bxor, bit32.bnot, bit32.rrotate, bit32.rshift
     local len = #msg
     msg = msg .. "\128" .. string.rep("\0", (55 - len) % 64) .. string.pack(">I8", len * 8)
     local h = { table.unpack(SHA_H) }
     local w = table.create(64, 0)
+    local M = 4294967296
     for chunk = 1, #msg, 64 do
         for i = 0, 15 do w[i + 1] = string.unpack(">I4", msg, chunk + i * 4) end
         for i = 17, 64 do
             local a, b = w[i - 15], w[i - 2]
-            local s0 = bxor(rrot(a, 7), rrot(a, 18), rshift(a, 3))
-            local s1 = bxor(rrot(b, 17), rrot(b, 19), rshift(b, 10))
-            w[i] = (w[i - 16] + s0 + w[i - 7] + s1) % 4294967296
+            w[i] = (w[i - 16] + bxor(rrot(a, 7), rrot(a, 18), rshift(a, 3)) + w[i - 7] + bxor(rrot(b, 17), rrot(b, 19), rshift(b, 10))) % M
         end
         local a, b, c, d, e, f, g, hh = h[1], h[2], h[3], h[4], h[5], h[6], h[7], h[8]
         for i = 1, 64 do
-            local S1 = bxor(rrot(e, 6), rrot(e, 11), rrot(e, 25))
-            local ch = bxor(band(e, f), band(bnot(e), g))
-            local t1 = (hh + S1 + ch + SHA_K[i] + w[i]) % 4294967296
-            local S0 = bxor(rrot(a, 2), rrot(a, 13), rrot(a, 22))
-            local maj = bxor(band(a, b), band(a, c), band(b, c))
-            local t2 = (S0 + maj) % 4294967296
-            hh, g, f, e, d, c, b, a = g, f, e, (d + t1) % 4294967296, c, b, a, (t1 + t2) % 4294967296
+            local t1 = (hh + bxor(rrot(e, 6), rrot(e, 11), rrot(e, 25)) + bxor(band(e, f), band(bnot(e), g)) + SHA_K[i] + w[i]) % M
+            local t2 = (bxor(rrot(a, 2), rrot(a, 13), rrot(a, 22)) + bxor(band(a, b), band(a, c), band(b, c))) % M
+            hh, g, f, e, d, c, b, a = g, f, e, (d + t1) % M, c, b, a, (t1 + t2) % M
         end
-        h[1] = (h[1] + a) % 4294967296 h[2] = (h[2] + b) % 4294967296
-        h[3] = (h[3] + c) % 4294967296 h[4] = (h[4] + d) % 4294967296
-        h[5] = (h[5] + e) % 4294967296 h[6] = (h[6] + f) % 4294967296
-        h[7] = (h[7] + g) % 4294967296 h[8] = (h[8] + hh) % 4294967296
+        local v = { a, b, c, d, e, f, g, hh }
+        for i = 1, 8 do h[i] = (h[i] + v[i]) % M end
     end
     local out = {}
     for i = 1, 8 do out[i] = string.format("%08x", h[i]) end
     return table.concat(out)
 end
 
----------------------------------------------------------------------
--- HWID: id perangkat (RbxAnalytics ClientId). gethwid() executor hanya cadangan.
----------------------------------------------------------------------
 local function getHwid()
     local raw
     local ok, id = pcall(function() return game:GetService("RbxAnalyticsService"):GetClientId() end)
@@ -90,7 +72,7 @@ local function getHwid()
 end
 
 ---------------------------------------------------------------------
--- Kemampuan executor
+-- Executor
 ---------------------------------------------------------------------
 local req = (syn and syn.request) or (http and http.request) or http_request or request
 local CAP = {
@@ -110,19 +92,12 @@ local function executorName()
     return "tidak diketahui"
 end
 
----------------------------------------------------------------------
--- File kecil: preferensi + key tersimpan
----------------------------------------------------------------------
 local function readFile(path)
     if not CAP.files then return nil end
     local ok, txt = pcall(function() if isfile(path) then return readfile(path) end end)
     if ok and type(txt) == "string" and #txt > 0 then return txt end
-    return nil
 end
-local function writeFile(path, txt)
-    if not (CAP.files) then return false end
-    return (pcall(writefile, path, txt))
-end
+local function writeFile(path, txt) if CAP.files then return (pcall(writefile, path, txt)) end return false end
 local function removeFile(path)
     if not (CAP.files and type(delfile) == "function") then return end
     pcall(function() if isfile(path) then delfile(path) end end)
@@ -142,18 +117,14 @@ local function savePrefs()
 end
 
 ---------------------------------------------------------------------
--- HTTP (timeout + klasifikasi error supaya bisa di-retry)
--- kind: "net" = gangguan jaringan/server (boleh retry), "rate" = 429, "bad" = jawaban server memang gagal
+-- HTTP: kind "net" = boleh retry, "rate" = 429, "bad" = jawaban server memang gagal
 ---------------------------------------------------------------------
 local function post(path, tbl, timeout)
     if not req then return nil, "Executor tidak mendukung request HTTP", "bad" end
     local done, res, perr = false, nil, nil
     task.spawn(function()
-        local ok, r = pcall(req, {
-            Url = CONFIG.API .. path, Method = "POST",
-            Headers = { ["Content-Type"] = "application/json" },
-            Body = HttpService:JSONEncode(tbl),
-        })
+        local ok, r = pcall(req, { Url = CONFIG.API .. path, Method = "POST",
+            Headers = { ["Content-Type"] = "application/json" }, Body = HttpService:JSONEncode(tbl) })
         if ok then res = r else perr = tostring(r) end
         done = true
     end)
@@ -166,8 +137,7 @@ local function post(path, tbl, timeout)
     local ok2, data = pcall(function() return HttpService:JSONDecode(res.Body or "") end)
     if not ok2 or type(data) ~= "table" then
         if status == 429 then return nil, "terlalu banyak permintaan, coba lagi sebentar", "rate" end
-        local kind = (status and status >= 500) and "net" or "bad"
-        return nil, "respon server tidak valid (HTTP " .. tostring(status) .. ")", kind
+        return nil, "respon server tidak valid (HTTP " .. tostring(status) .. ")", ((status and status >= 500) and "net" or "bad")
     end
     return data
 end
@@ -179,11 +149,8 @@ local function fmtDur(s)
     if h > 0 then return h .. " jam " .. m .. " menit" end
     return m .. " menit"
 end
-
 local function notify(text)
-    pcall(function()
-        game:GetService("StarterGui"):SetCore("SendNotification", { Title = "K NEAR", Text = text, Duration = 8 })
-    end)
+    pcall(function() game:GetService("StarterGui"):SetCore("SendNotification", { Title = "K NEAR", Text = text, Duration = 8 }) end)
 end
 
 ---------------------------------------------------------------------
@@ -191,15 +158,13 @@ end
 ---------------------------------------------------------------------
 local C = {
     bg = Color3.fromRGB(15, 15, 20), bar = Color3.fromRGB(21, 21, 28), card = Color3.fromRGB(27, 27, 36),
-    field = Color3.fromRGB(36, 36, 48), stroke = Color3.fromRGB(52, 52, 70),
-    text = Color3.fromRGB(242, 242, 248), sub = Color3.fromRGB(150, 152, 172),
-    accent = Color3.fromRGB(124, 108, 255), accent2 = Color3.fromRGB(176, 108, 255),
+    field = Color3.fromRGB(36, 36, 48), stroke = Color3.fromRGB(52, 52, 70), text = Color3.fromRGB(242, 242, 248),
+    sub = Color3.fromRGB(150, 152, 172), accent = Color3.fromRGB(124, 108, 255), accent2 = Color3.fromRGB(176, 108, 255),
     ok = Color3.fromRGB(70, 214, 130), bad = Color3.fromRGB(255, 99, 110), warn = Color3.fromRGB(255, 196, 80),
     discord = Color3.fromRGB(88, 101, 242),
 }
 local TI = TweenInfo.new(0.22, Enum.EasingStyle.Quad, Enum.EasingDirection.Out)
 local function tween(o, props, info) pcall(function() TweenService:Create(o, info or TI, props):Play() end) end
-
 local function mk(class, props, parent)
     local o = Instance.new(class)
     for k, v in pairs(props) do o[k] = v end
@@ -208,29 +173,24 @@ local function mk(class, props, parent)
 end
 local function corner(o, r) return mk("UICorner", { CornerRadius = UDim.new(0, r) }, o) end
 local function stroke(o, col, th, tr)
-    return mk("UIStroke", { Color = col or C.stroke, Thickness = th or 1, Transparency = tr or 0,
-        ApplyStrokeMode = Enum.ApplyStrokeMode.Border }, o)
+    return mk("UIStroke", { Color = col or C.stroke, Thickness = th or 1, Transparency = tr or 0, ApplyStrokeMode = Enum.ApplyStrokeMode.Border }, o)
 end
-local function gradient(o, c1, c2, rot)
-    return mk("UIGradient", { Color = ColorSequence.new(c1, c2), Rotation = rot or 0 }, o)
-end
+local function gradient(o, c1, c2, rot) return mk("UIGradient", { Color = ColorSequence.new(c1, c2), Rotation = rot or 0 }, o) end
 
 local function guiParent()
-    if gethui then
-        local ok, h = pcall(gethui)
-        if ok and h then return h end
-    end
+    if gethui then local ok, h = pcall(gethui) if ok and h then return h end end
     local ok = pcall(function() return game:GetService("CoreGui").Name end)
     if ok then return game:GetService("CoreGui") end
     return Players.LocalPlayer:WaitForChild("PlayerGui")
 end
 
 local HWID = getHwid()
-local Gui, Win, Bubble
+local Gui, Win, Bubble, KeyBox, VerifyBtn
 local Conns = {}
 local function track(c) Conns[#Conns + 1] = c return c end
-
 local Status = { dot = nil, label = nil }
+local state = { busy = false, failures = 0, cooldownUntil = 0, autoToken = 0, lastError = "-", resetArmed = 0 }
+
 local function setStatus(text, kind)
     if not Status.label then return end
     local col = (kind == "ok" and C.ok) or (kind == "bad" and C.bad) or (kind == "warn" and C.warn) or C.sub
@@ -238,15 +198,11 @@ local function setStatus(text, kind)
     Status.label.TextColor3 = col
     tween(Status.dot, { BackgroundColor3 = (kind == "info" or not kind) and C.accent or col })
 end
-
 local function destroyGui()
     for _, c in ipairs(Conns) do pcall(function() c:Disconnect() end) end
     table.clear(Conns)
     if Gui then Gui:Destroy() Gui = nil end
 end
-
-local KeyBox, VerifyBtn
-local state = { busy = false, failures = 0, cooldownUntil = 0, autoToken = 0, lastError = "-" }
 
 local function draggable(handle, target, onClick)
     local dragging, moved, start, startPos = false, false, nil, nil
@@ -284,110 +240,79 @@ local function shake()
     end)
 end
 
-local verifyKey -- dideklarasi dulu, diisi di bawah
+local verifyKey, checkStatus, selfReset
 
 local function buildGui()
-    -- buang GUI loader sisa eksekusi sebelumnya (supaya tidak muncul dobel)
-    pcall(function()
-        local old = guiParent():FindFirstChild("KnearLoader")
-        if old then old:Destroy() end
-    end)
-
+    pcall(function() local old = guiParent():FindFirstChild("KnearLoader") if old then old:Destroy() end end)
     local vp = workspace.CurrentCamera and workspace.CurrentCamera.ViewportSize or Vector2.new(800, 400)
     local W = math.clamp(vp.X - 24, 300, 420)
-    local H = math.clamp(vp.Y - 24, 260, 440)
+    local H = math.clamp(vp.Y - 24, 260, 480)
 
     Gui = mk("ScreenGui", { Name = "KnearLoader", ResetOnSpawn = false, IgnoreGuiInset = true,
         ZIndexBehavior = Enum.ZIndexBehavior.Sibling, DisplayOrder = 999 }, nil)
     pcall(function() if syn and syn.protect_gui then syn.protect_gui(Gui) end end)
     Gui.Parent = guiParent()
 
-    -- jendela utama (CanvasGroup supaya bisa fade; cadangan Frame biasa)
     local okCG, frame = pcall(function()
         return mk("CanvasGroup", { Size = UDim2.fromOffset(W, H), Position = UDim2.new(0.5, -W / 2, 0.5, -H / 2),
             BackgroundColor3 = C.bg, BorderSizePixel = 0, GroupTransparency = 1 }, Gui)
     end)
     if okCG and frame then Win = frame
-    else
-        Win = mk("Frame", { Size = UDim2.fromOffset(W, H), Position = UDim2.new(0.5, -W / 2, 0.5, -H / 2),
-            BackgroundColor3 = C.bg, BorderSizePixel = 0, ClipsDescendants = true }, Gui)
-    end
+    else Win = mk("Frame", { Size = UDim2.fromOffset(W, H), Position = UDim2.new(0.5, -W / 2, 0.5, -H / 2),
+        BackgroundColor3 = C.bg, BorderSizePixel = 0, ClipsDescendants = true }, Gui) end
     corner(Win, 16)
     stroke(Win, C.stroke, 1, 0.2)
     local scale = mk("UIScale", { Scale = 0.94 }, Win)
+    gradient(mk("Frame", { Size = UDim2.new(1, 0, 0, 3), BackgroundColor3 = C.accent, BorderSizePixel = 0, ZIndex = 3 }, Win), C.accent, C.accent2, 0)
 
-    -- garis aksen atas
-    local accent = mk("Frame", { Size = UDim2.new(1, 0, 0, 3), BackgroundColor3 = C.accent, BorderSizePixel = 0, ZIndex = 3 }, Win)
-    gradient(accent, C.accent, C.accent2, 0)
-
-    -- bar judul
-    local Bar = mk("Frame", { Size = UDim2.new(1, 0, 0, 52), Position = UDim2.fromOffset(0, 3), BackgroundColor3 = C.bar,
-        BorderSizePixel = 0 }, Win)
-    local logo = mk("Frame", { Size = UDim2.fromOffset(34, 34), Position = UDim2.fromOffset(14, 9), BackgroundColor3 = C.accent,
-        BorderSizePixel = 0 }, Bar)
+    local Bar = mk("Frame", { Size = UDim2.new(1, 0, 0, 52), Position = UDim2.fromOffset(0, 3), BackgroundColor3 = C.bar, BorderSizePixel = 0 }, Win)
+    local logo = mk("Frame", { Size = UDim2.fromOffset(34, 34), Position = UDim2.fromOffset(14, 9), BackgroundColor3 = C.accent, BorderSizePixel = 0 }, Bar)
     corner(logo, 10)
     gradient(logo, C.accent, C.accent2, 45)
-    mk("TextLabel", { Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1, Text = "K", Font = Enum.Font.GothamBlack,
-        TextSize = 20, TextColor3 = Color3.new(1, 1, 1) }, logo)
-    mk("TextLabel", { Size = UDim2.new(1, -150, 0, 20), Position = UDim2.fromOffset(58, 8), BackgroundTransparency = 1,
-        Text = "K NEAR", Font = Enum.Font.GothamBold, TextSize = 16, TextColor3 = C.text,
-        TextXAlignment = Enum.TextXAlignment.Left }, Bar)
+    mk("TextLabel", { Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1, Text = "K", Font = Enum.Font.GothamBlack, TextSize = 20, TextColor3 = Color3.new(1, 1, 1) }, logo)
+    mk("TextLabel", { Size = UDim2.new(1, -150, 0, 20), Position = UDim2.fromOffset(58, 8), BackgroundTransparency = 1, Text = "K NEAR",
+        Font = Enum.Font.GothamBold, TextSize = 16, TextColor3 = C.text, TextXAlignment = Enum.TextXAlignment.Left }, Bar)
     mk("TextLabel", { Size = UDim2.new(1, -150, 0, 14), Position = UDim2.fromOffset(58, 28), BackgroundTransparency = 1,
         Text = "Verifikasi Lisensi  |  " .. CONFIG.VERSION, Font = Enum.Font.Gotham, TextSize = 11, TextColor3 = C.sub,
         TextXAlignment = Enum.TextXAlignment.Left }, Bar)
-
     local function barBtn(text, x, col)
-        local b = mk("TextButton", { Size = UDim2.fromOffset(30, 30), Position = UDim2.new(1, x, 0, 11), Text = text,
-            Font = Enum.Font.GothamBold, TextSize = 18, TextColor3 = col or C.sub, BackgroundColor3 = C.field,
-            AutoButtonColor = false, BorderSizePixel = 0 }, Bar)
+        local b = mk("TextButton", { Size = UDim2.fromOffset(30, 30), Position = UDim2.new(1, x, 0, 11), Text = text, Font = Enum.Font.GothamBold,
+            TextSize = 18, TextColor3 = col or C.sub, BackgroundColor3 = C.field, AutoButtonColor = false, BorderSizePixel = 0 }, Bar)
         corner(b, 8)
         return b
     end
-    local minBtn = barBtn("-", -78)
-    local closeBtn = barBtn("x", -42, C.bad)
+    local minBtn, closeBtn = barBtn("-", -78), barBtn("x", -42, C.bad)
 
-    -- bubble (hasil minimize)
-    Bubble = mk("TextButton", { Size = UDim2.fromOffset(48, 48), Position = UDim2.fromOffset(20, 80), Text = "K",
-        Font = Enum.Font.GothamBlack, TextSize = 22, TextColor3 = Color3.new(1, 1, 1), BackgroundColor3 = C.accent,
-        AutoButtonColor = false, BorderSizePixel = 0, Visible = false }, Gui)
+    Bubble = mk("TextButton", { Size = UDim2.fromOffset(48, 48), Position = UDim2.fromOffset(20, 80), Text = "K", Font = Enum.Font.GothamBlack,
+        TextSize = 22, TextColor3 = Color3.new(1, 1, 1), BackgroundColor3 = C.accent, AutoButtonColor = false, BorderSizePixel = 0, Visible = false }, Gui)
     corner(Bubble, 24)
     gradient(Bubble, C.accent, C.accent2, 45)
-    stroke(Bubble, Color3.new(1, 1, 1), 1, 0.7)
-
     minBtn.MouseButton1Click:Connect(function()
-        Bubble.Position = UDim2.new(Win.Position.X.Scale, Win.Position.X.Offset + W / 2 - 24,
-            Win.Position.Y.Scale, Win.Position.Y.Offset + 6)
+        Bubble.Position = UDim2.new(Win.Position.X.Scale, Win.Position.X.Offset + W / 2 - 24, Win.Position.Y.Scale, Win.Position.Y.Offset + 6)
         Win.Visible = false
         Bubble.Visible = true
     end)
-    draggable(Bubble, Bubble, function()
-        Bubble.Visible = false
-        Win.Visible = true
-    end)
+    draggable(Bubble, Bubble, function() Bubble.Visible = false Win.Visible = true end)
     closeBtn.MouseButton1Click:Connect(function()
         state.autoToken = state.autoToken + 1
-        G.__KnearLoader = nil -- ditutup manual, boleh dieksekusi ulang
+        G.__KnearLoader = nil
         destroyGui()
     end)
     draggable(Bar, Win)
 
-    -- isi
-    local Body = mk("ScrollingFrame", { Size = UDim2.new(1, -16, 1, -64), Position = UDim2.fromOffset(8, 58),
-        BackgroundTransparency = 1, BorderSizePixel = 0, ScrollBarThickness = 3, ScrollBarImageColor3 = C.stroke,
-        CanvasSize = UDim2.new(), AutomaticCanvasSize = Enum.AutomaticSize.Y }, Win)
+    local Body = mk("ScrollingFrame", { Size = UDim2.new(1, -16, 1, -64), Position = UDim2.fromOffset(8, 58), BackgroundTransparency = 1,
+        BorderSizePixel = 0, ScrollBarThickness = 3, ScrollBarImageColor3 = C.stroke, CanvasSize = UDim2.new(), AutomaticCanvasSize = Enum.AutomaticSize.Y }, Win)
     mk("UIListLayout", { Padding = UDim.new(0, 10), SortOrder = Enum.SortOrder.LayoutOrder }, Body)
     mk("UIPadding", { PaddingTop = UDim.new(0, 6), PaddingBottom = UDim.new(0, 10), PaddingLeft = UDim.new(0, 4), PaddingRight = UDim.new(0, 4) }, Body)
 
     local function label(parent, props)
-        local p = { Size = UDim2.new(1, 0, 0, 0), AutomaticSize = Enum.AutomaticSize.Y, BackgroundTransparency = 1,
-            Font = Enum.Font.Gotham, TextSize = 13, TextColor3 = C.text, TextWrapped = true,
-            TextXAlignment = Enum.TextXAlignment.Left }
+        local p = { Size = UDim2.new(1, 0, 0, 0), AutomaticSize = Enum.AutomaticSize.Y, BackgroundTransparency = 1, Font = Enum.Font.Gotham,
+            TextSize = 13, TextColor3 = C.text, TextWrapped = true, TextXAlignment = Enum.TextXAlignment.Left }
         for k, v in pairs(props) do p[k] = v end
         return mk("TextLabel", p, parent)
     end
     local function card(order)
-        local c = mk("Frame", { Size = UDim2.new(1, 0, 0, 0), AutomaticSize = Enum.AutomaticSize.Y, BackgroundColor3 = C.card,
-            BorderSizePixel = 0, LayoutOrder = order }, Body)
+        local c = mk("Frame", { Size = UDim2.new(1, 0, 0, 0), AutomaticSize = Enum.AutomaticSize.Y, BackgroundColor3 = C.card, BorderSizePixel = 0, LayoutOrder = order }, Body)
         corner(c, 12)
         stroke(c, C.stroke, 1, 0.5)
         mk("UIPadding", { PaddingTop = UDim.new(0, 10), PaddingBottom = UDim.new(0, 10), PaddingLeft = UDim.new(0, 12), PaddingRight = UDim.new(0, 12) }, c)
@@ -395,9 +320,8 @@ local function buildGui()
         return c
     end
     local function button(parent, text, color, order, height)
-        local b = mk("TextButton", { Size = UDim2.new(1, 0, 0, height or 42), BackgroundColor3 = color, Text = text,
-            Font = Enum.Font.GothamBold, TextSize = 14, TextColor3 = C.text, AutoButtonColor = false,
-            BorderSizePixel = 0, LayoutOrder = order }, parent)
+        local b = mk("TextButton", { Size = UDim2.new(1, 0, 0, height or 42), BackgroundColor3 = color, Text = text, Font = Enum.Font.GothamBold,
+            TextSize = 14, TextColor3 = C.text, AutoButtonColor = false, BorderSizePixel = 0, LayoutOrder = order }, parent)
         corner(b, 10)
         b.MouseButton1Down:Connect(function() tween(b, { BackgroundTransparency = 0.25 }, TweenInfo.new(0.08)) end)
         local function up() tween(b, { BackgroundTransparency = 0 }, TweenInfo.new(0.12)) end
@@ -406,38 +330,30 @@ local function buildGui()
         return b
     end
 
-    -- kartu status
     local cSt = card(1)
     label(cSt, { Text = "Selamat datang", Font = Enum.Font.GothamBold, TextSize = 17, LayoutOrder = 1 })
-    label(cSt, { Text = "Masukkan key untuk membuka K NEAR. Satu key hanya untuk satu perangkat dan tidak bisa dipakai bersamaan.",
-        TextColor3 = C.sub, TextSize = 12, LayoutOrder = 2 })
-    local stRow = mk("Frame", { Size = UDim2.new(1, 0, 0, 0), AutomaticSize = Enum.AutomaticSize.Y, BackgroundColor3 = C.field,
-        BorderSizePixel = 0, LayoutOrder = 3 }, cSt)
+    label(cSt, { Text = "Masukkan key untuk membuka K NEAR. Satu key = satu sesi aktif, perangkat dibatasi sesuai paket.", TextColor3 = C.sub, TextSize = 12, LayoutOrder = 2 })
+    local stRow = mk("Frame", { Size = UDim2.new(1, 0, 0, 0), AutomaticSize = Enum.AutomaticSize.Y, BackgroundColor3 = C.field, BorderSizePixel = 0, LayoutOrder = 3 }, cSt)
     corner(stRow, 8)
     mk("UIPadding", { PaddingTop = UDim.new(0, 8), PaddingBottom = UDim.new(0, 8), PaddingLeft = UDim.new(0, 28), PaddingRight = UDim.new(0, 10) }, stRow)
-    Status.dot = mk("Frame", { Size = UDim2.fromOffset(9, 9), Position = UDim2.new(0, -18, 0, 3), BackgroundColor3 = C.accent,
-        BorderSizePixel = 0 }, stRow)
+    Status.dot = mk("Frame", { Size = UDim2.fromOffset(9, 9), Position = UDim2.new(0, -18, 0, 3), BackgroundColor3 = C.accent, BorderSizePixel = 0 }, stRow)
     corner(Status.dot, 5)
     Status.label = label(stRow, { Text = "Menunggu key", TextSize = 12, TextColor3 = C.sub })
 
-    -- kartu HWID
     local cHw = card(2)
     label(cHw, { Text = "HWID PERANGKAT", Font = Enum.Font.GothamBold, TextSize = 10, TextColor3 = C.sub, LayoutOrder = 1 })
-    label(cHw, { Text = HWID or "(HWID tidak tersedia)", Font = Enum.Font.Code, TextSize = 11, TextColor3 = C.text, LayoutOrder = 2 })
+    label(cHw, { Text = HWID or "(HWID tidak tersedia)", Font = Enum.Font.Code, TextSize = 11, LayoutOrder = 2 })
 
-    -- kartu key
     local cKey = card(3)
     label(cKey, { Text = "KEY LISENSI", Font = Enum.Font.GothamBold, TextSize = 10, TextColor3 = C.sub, LayoutOrder = 1 })
     local keyRow = mk("Frame", { Size = UDim2.new(1, 0, 0, 42), BackgroundColor3 = C.field, BorderSizePixel = 0, LayoutOrder = 2 }, cKey)
     corner(keyRow, 10)
     local keyStroke = stroke(keyRow, C.stroke, 1, 0.3)
-    KeyBox = mk("TextBox", { Size = UDim2.new(1, -78, 1, 0), Position = UDim2.fromOffset(12, 0), BackgroundTransparency = 1,
-        Text = "", ClearTextOnFocus = false, PlaceholderText = "KNEAR-XXXX-XXXX-XXXX-XXXX", PlaceholderColor3 = C.sub,
-        Font = Enum.Font.Code, TextSize = 14, TextColor3 = C.text, TextXAlignment = Enum.TextXAlignment.Left,
-        ClipsDescendants = true }, keyRow)
-    local pasteBtn = mk("TextButton", { Size = UDim2.fromOffset(60, 30), Position = UDim2.new(1, -66, 0, 6), Text = "Tempel",
-        Font = Enum.Font.GothamBold, TextSize = 12, TextColor3 = C.accent, BackgroundColor3 = C.card, AutoButtonColor = false,
-        BorderSizePixel = 0 }, keyRow)
+    KeyBox = mk("TextBox", { Size = UDim2.new(1, -78, 1, 0), Position = UDim2.fromOffset(12, 0), BackgroundTransparency = 1, Text = "",
+        ClearTextOnFocus = false, PlaceholderText = "KNEAR-XXXX-XXXX-XXXX-XXXX", PlaceholderColor3 = C.sub, Font = Enum.Font.Code, TextSize = 14,
+        TextColor3 = C.text, TextXAlignment = Enum.TextXAlignment.Left, ClipsDescendants = true }, keyRow)
+    local pasteBtn = mk("TextButton", { Size = UDim2.fromOffset(60, 30), Position = UDim2.new(1, -66, 0, 6), Text = "Tempel", Font = Enum.Font.GothamBold,
+        TextSize = 12, TextColor3 = C.accent, BackgroundColor3 = C.card, AutoButtonColor = false, BorderSizePixel = 0 }, keyRow)
     corner(pasteBtn, 8)
     track(KeyBox.Focused:Connect(function() tween(keyStroke, { Color = C.accent, Transparency = 0 }) end))
     track(KeyBox.FocusLost:Connect(function(enter)
@@ -447,18 +363,14 @@ local function buildGui()
         if enter then verifyKey(KeyBox.Text) end
     end))
 
-    -- opsi ingat key
-    local remRow = mk("TextButton", { Size = UDim2.new(1, 0, 0, 26), BackgroundTransparency = 1, Text = "", LayoutOrder = 3,
-        AutoButtonColor = false }, cKey)
-    local box = mk("Frame", { Size = UDim2.fromOffset(18, 18), Position = UDim2.fromOffset(0, 4), BackgroundColor3 = C.field,
-        BorderSizePixel = 0 }, remRow)
+    local remRow = mk("TextButton", { Size = UDim2.new(1, 0, 0, 26), BackgroundTransparency = 1, Text = "", LayoutOrder = 3, AutoButtonColor = false }, cKey)
+    local box = mk("Frame", { Size = UDim2.fromOffset(18, 18), Position = UDim2.fromOffset(0, 4), BackgroundColor3 = C.field, BorderSizePixel = 0 }, remRow)
     corner(box, 5)
     stroke(box, C.stroke, 1, 0.2)
-    local tick_ = mk("TextLabel", { Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1, Text = "v", Font = Enum.Font.GothamBold,
-        TextSize = 13, TextColor3 = C.ok, Visible = Prefs.remember }, box)
+    local tick_ = mk("TextLabel", { Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1, Text = "v", Font = Enum.Font.GothamBold, TextSize = 13,
+        TextColor3 = C.ok, Visible = Prefs.remember }, box)
     mk("TextLabel", { Size = UDim2.new(1, -28, 1, 0), Position = UDim2.fromOffset(28, 0), BackgroundTransparency = 1,
-        Text = "Ingat key di perangkat ini (masuk otomatis)", Font = Enum.Font.Gotham, TextSize = 12, TextColor3 = C.sub,
-        TextXAlignment = Enum.TextXAlignment.Left }, remRow)
+        Text = "Ingat key di perangkat ini (masuk otomatis)", Font = Enum.Font.Gotham, TextSize = 12, TextColor3 = C.sub, TextXAlignment = Enum.TextXAlignment.Left }, remRow)
     remRow.MouseButton1Click:Connect(function()
         Prefs.remember = not Prefs.remember
         tick_.Visible = Prefs.remember
@@ -466,32 +378,32 @@ local function buildGui()
         if not Prefs.remember then removeFile(CONFIG.KEYFILE) end
     end)
 
-    -- tombol utama
     VerifyBtn = button(Body, "Verifikasi & Buka Script", C.accent, 4, 46)
     gradient(VerifyBtn, C.accent, C.accent2, 0)
 
-    -- baris tombol sekunder
-    local row = mk("Frame", { Size = UDim2.new(1, 0, 0, 40), BackgroundTransparency = 1, LayoutOrder = 5 }, Body)
-    mk("UIListLayout", { FillDirection = Enum.FillDirection.Horizontal, Padding = UDim.new(0, 8),
-        SortOrder = Enum.SortOrder.LayoutOrder }, row)
-    local function half(text, color, order)
+    local function rowOf(order)
+        local row = mk("Frame", { Size = UDim2.new(1, 0, 0, 40), BackgroundTransparency = 1, LayoutOrder = order }, Body)
+        mk("UIListLayout", { FillDirection = Enum.FillDirection.Horizontal, Padding = UDim.new(0, 8), SortOrder = Enum.SortOrder.LayoutOrder }, row)
+        return row
+    end
+    local function half(row, text, color, order)
         local b = button(row, text, color, order, 40)
         b.Size = UDim2.new(0.5, -4, 1, 0)
         b.TextSize = 13
         return b
     end
-    local DiscordBtn = half("Discord Key", C.discord, 1)
-    local CopyBtn = half("Salin HWID", C.field, 2)
+    local r1, r2 = rowOf(5), rowOf(6)
+    local StatBtn = half(r1, "Cek Status Key", C.field, 1)
+    local ResetBtn = half(r1, "Reset HWID", C.field, 2)
+    local DiscordBtn = half(r2, "Discord Key", C.discord, 1)
+    local CopyBtn = half(r2, "Salin HWID", C.field, 2)
 
-    -- footer: kemampuan executor + tautan kecil
-    local cFt = card(6)
+    local cFt = card(7)
     local chips = mk("Frame", { Size = UDim2.new(1, 0, 0, 22), BackgroundTransparency = 1, LayoutOrder = 1 }, cFt)
     mk("UIListLayout", { FillDirection = Enum.FillDirection.Horizontal, Padding = UDim.new(0, 6), SortOrder = Enum.SortOrder.LayoutOrder }, chips)
     local function chip(text, okv, order)
-        local f = mk("TextLabel", { Size = UDim2.fromOffset(0, 22), AutomaticSize = Enum.AutomaticSize.X, BackgroundColor3 = C.field,
-            Text = "  " .. text .. "  ", Font = Enum.Font.GothamMedium, TextSize = 11, TextColor3 = okv and C.ok or C.bad,
-            BorderSizePixel = 0, LayoutOrder = order }, chips)
-        corner(f, 11)
+        corner(mk("TextLabel", { Size = UDim2.fromOffset(0, 22), AutomaticSize = Enum.AutomaticSize.X, BackgroundColor3 = C.field, Text = "  " .. text .. "  ",
+            Font = Enum.Font.GothamMedium, TextSize = 11, TextColor3 = okv and C.ok or C.bad, BorderSizePixel = 0, LayoutOrder = order }, chips), 11)
     end
     chip("HTTP", CAP.http, 1)
     chip("Simpan key", CAP.files, 2)
@@ -500,18 +412,25 @@ local function buildGui()
     local links = mk("Frame", { Size = UDim2.new(1, 0, 0, 24), BackgroundTransparency = 1, LayoutOrder = 3 }, cFt)
     mk("UIListLayout", { FillDirection = Enum.FillDirection.Horizontal, Padding = UDim.new(0, 14), SortOrder = Enum.SortOrder.LayoutOrder }, links)
     local function link(text, order)
-        local b = mk("TextButton", { Size = UDim2.fromOffset(0, 24), AutomaticSize = Enum.AutomaticSize.X, BackgroundTransparency = 1,
-            Text = text, Font = Enum.Font.GothamMedium, TextSize = 12, TextColor3 = C.accent, AutoButtonColor = false,
-            LayoutOrder = order }, links)
-        return b
+        return mk("TextButton", { Size = UDim2.fromOffset(0, 24), AutomaticSize = Enum.AutomaticSize.X, BackgroundTransparency = 1, Text = text,
+            Font = Enum.Font.GothamMedium, TextSize = 12, TextColor3 = C.accent, AutoButtonColor = false, LayoutOrder = order }, links)
     end
-    local DebugBtn = link("Salin info debug", 1)
-    local ChangeBtn = link("Ganti key", 2)
+    local DebugBtn, ChangeBtn = link("Salin info debug", 1), link("Ganti key", 2)
 
-    -- aksi
-    track(VerifyBtn.MouseButton1Click:Connect(function()
+    track(VerifyBtn.MouseButton1Click:Connect(function() state.autoToken = state.autoToken + 1 verifyKey(KeyBox.Text) end))
+    track(StatBtn.MouseButton1Click:Connect(function() state.autoToken = state.autoToken + 1 checkStatus(KeyBox.Text) end))
+    track(ResetBtn.MouseButton1Click:Connect(function()
         state.autoToken = state.autoToken + 1
-        verifyKey(KeyBox.Text)
+        if os.clock() - state.resetArmed < 6 then
+            state.resetArmed = 0
+            ResetBtn.Text = "Reset HWID"
+            selfReset(KeyBox.Text)
+        else
+            state.resetArmed = os.clock()
+            ResetBtn.Text = "Yakin? Tekan lagi"
+            setStatus("Reset melepas semua perangkat dari key ini. Jumlah reset dibatasi.", "warn")
+            task.delay(6, function() if ResetBtn and ResetBtn.Parent then ResetBtn.Text = "Reset HWID" end end)
+        end
     end))
     track(pasteBtn.MouseButton1Click:Connect(function()
         state.autoToken = state.autoToken + 1
@@ -526,33 +445,26 @@ local function buildGui()
         setStatus("Executor tidak bisa membaca clipboard. Tahan kolom key lalu pilih Paste.", "warn")
     end))
     track(CopyBtn.MouseButton1Click:Connect(function()
-        if HWID and setClip(HWID) then setStatus("HWID disalin ke clipboard", "ok")
-        else setStatus("Tidak bisa menyalin HWID di executor ini", "warn") end
+        if HWID and setClip(HWID) then setStatus("HWID disalin ke clipboard", "ok") else setStatus("Tidak bisa menyalin HWID di executor ini", "warn") end
     end))
     track(DiscordBtn.MouseButton1Click:Connect(function()
-        if setClip(CONFIG.DISCORD) then setStatus("Link Discord disalin: " .. CONFIG.DISCORD, "ok")
-        else setStatus("Discord: " .. CONFIG.DISCORD, "info") end
+        if setClip(CONFIG.DISCORD) then setStatus("Link Discord disalin: " .. CONFIG.DISCORD, "ok") else setStatus("Discord: " .. CONFIG.DISCORD, "info") end
     end))
     track(DebugBtn.MouseButton1Click:Connect(function()
         local info = table.concat({
-            "K NEAR loader " .. CONFIG.VERSION,
-            "Executor: " .. executorName(),
-            "HWID: " .. tostring(HWID),
+            "K NEAR loader " .. CONFIG.VERSION, "Executor: " .. executorName(), "HWID: " .. tostring(HWID),
             ("HTTP=%s File=%s Clipboard=%s"):format(tostring(CAP.http), tostring(CAP.files), tostring(CAP.clip)),
-            "PlaceId: " .. tostring(game.PlaceId),
-            "Error terakhir: " .. tostring(state.lastError),
+            "PlaceId: " .. tostring(game.PlaceId), "Error terakhir: " .. tostring(state.lastError),
         }, "\n")
-        if setClip(info) then setStatus("Info debug disalin, kirim ke admin kalau ada masalah", "ok")
-        else setStatus("Executor tidak bisa menyalin", "warn") end
+        if setClip(info) then setStatus("Info debug disalin, kirim ke admin kalau ada masalah", "ok") else setStatus("Executor tidak bisa menyalin", "warn") end
     end))
     track(ChangeBtn.MouseButton1Click:Connect(function()
-        state.autoToken = state.autoToken + 1 -- batalkan masuk otomatis
+        state.autoToken = state.autoToken + 1
         KeyBox.Text = ""
         setStatus("Masukkan key baru", "info")
         KeyBox:CaptureFocus()
     end))
 
-    -- animasi masuk
     if Win:IsA("CanvasGroup") then tween(Win, { GroupTransparency = 0 }, TweenInfo.new(0.3)) end
     tween(scale, { Scale = 1 }, TweenInfo.new(0.3, Enum.EasingStyle.Back, Enum.EasingDirection.Out))
 end
@@ -560,7 +472,7 @@ end
 ---------------------------------------------------------------------
 -- Verifikasi
 ---------------------------------------------------------------------
-local FATAL = { invalid = true, revoked = true, expired = true, hwid_mismatch = true } -- key tersimpan dihapus
+local FATAL = { invalid = true, revoked = true, expired = true, hwid_mismatch = true, banned = true }
 
 local function setBusy(b)
     state.busy = b
@@ -582,58 +494,78 @@ local function setBusy(b)
         end)
     end
 end
-
 local function fail(msg)
     state.lastError = msg
     setStatus(msg, "bad")
     shake()
     setBusy(false)
 end
+local function cleanKey(k) return string.upper((tostring(k or ""):gsub("%s", ""))) end
+local function validKey(key)
+    if key == "" then setStatus("Masukkan key dulu", "warn") return false end
+    if #key < 8 or key:find("[^%w%-]") then setStatus("Format key tidak valid. Hanya huruf, angka, dan tanda minus.", "warn") return false end
+    if not HWID then setStatus("HWID perangkat tidak tersedia, executor tidak didukung", "bad") return false end
+    if not req then setStatus("Executor tidak mendukung request HTTP", "bad") return false end
+    return true
+end
+
+function checkStatus(key)
+    key = cleanKey(key)
+    if state.busy or not validKey(key) then return end
+    setStatus("Mengambil info key...", "info")
+    local d, err = post("/status", { key = key, hwid = HWID })
+    if not d then return fail("Gagal terhubung: " .. tostring(err)) end
+    if not d.ok then return fail(tostring(d.msg or "Key tidak valid")) end
+    local left
+    if d.revoked then left = "diblokir"
+    elseif d.paused then left = "dibekukan"
+    elseif not d.activated then left = "belum dipakai (" .. (d.duration == 0 and "permanen" or fmtDur(d.duration)) .. ")"
+    elseif d.expires_at then left = "sisa " .. fmtDur(d.expires_at - d.now)
+    else left = "permanen" end
+    setStatus(("%s | %s | perangkat %d/%d%s | sisa reset %d"):format(tostring(d.tier_name), left, d.devices, d.max_devices,
+        d.mine and " (ini terdaftar)" or "", d.resets_left or 0), "ok")
+end
+
+function selfReset(key)
+    key = cleanKey(key)
+    if state.busy or not validKey(key) then return end
+    setStatus("Mereset HWID...", "info")
+    local d, err = post("/reset", { key = key })
+    if not d then return fail("Gagal terhubung: " .. tostring(err)) end
+    if not d.ok then return fail(tostring(d.msg or "Reset gagal")) end
+    setStatus(tostring(d.msg or "HWID direset"), "ok")
+end
 
 function verifyKey(key, auto)
     if state.busy then return end
-    key = string.upper((tostring(key or ""):gsub("%s", "")))
-    if key == "" then setStatus("Masukkan key dulu", "warn") return end
-    if #key < 8 or key:find("[^%w%-]") then
-        setStatus("Format key tidak valid. Hanya huruf, angka, dan tanda minus.", "warn")
-        return
-    end
-    if not HWID then setStatus("HWID perangkat tidak tersedia, executor tidak didukung", "bad") return end
-    if not req then setStatus("Executor tidak mendukung request HTTP", "bad") return end
+    key = cleanKey(key)
+    if not validKey(key) then return end
     local wait_ = state.cooldownUntil - os.clock()
-    if wait_ > 0 then
-        setStatus(("Terlalu banyak percobaan gagal. Tunggu %d detik."):format(math.ceil(wait_)), "warn")
-        return
-    end
+    if wait_ > 0 then setStatus(("Terlalu banyak percobaan gagal. Tunggu %d detik."):format(math.ceil(wait_)), "warn") return end
     setBusy(true)
     setStatus("Memverifikasi key...", "info")
 
-    -- lepas sesi dari eksekusi sebelumnya supaya tidak dianggap "sedang dipakai"
     if type(G.__KnearLicStop) == "function" then
         pcall(G.__KnearLicStop)
         G.__KnearLicStop = nil
         task.wait(0.6)
     end
 
-    -- retry untuk gangguan jaringan / 5xx / 429 (backoff 2.5s, 5s, ...)
     local tries = auto and 3 or 2
     local data, err, kind
     for attempt = 1, tries do
-        data, err, kind = post("/verify", { key = key, hwid = HWID })
+        data, err, kind = post("/verify", { key = key, hwid = HWID, place = tostring(game.PlaceId), exec = executorName(), v = CONFIG.VERSION })
         if data or kind == "bad" then break end
         if attempt < tries then
             setStatus(("Server belum merespons, mencoba lagi (%d/%d)..."):format(attempt, tries - 1), "warn")
             task.wait(2.5 * attempt)
         end
     end
-    if not data then
-        return fail("Gagal terhubung ke server: " .. tostring(err))
-    end
+    if not data then return fail("Gagal terhubung ke server: " .. tostring(err)) end
     if not data.ok then
-        state.failures = state.failures + 1
-        if state.failures >= 5 then
-            state.failures = 0
-            state.cooldownUntil = os.clock() + 20
+        if data.code ~= "maintenance" and data.code ~= "rate" and data.code ~= "in_use" then
+            state.failures = state.failures + 1
+            if state.failures >= 5 then state.failures = 0 state.cooldownUntil = os.clock() + 20 end
         end
         if FATAL[data.code] then removeFile(CONFIG.KEYFILE) end
         return fail(tostring(data.msg or data.code or "Verifikasi gagal"))
@@ -642,7 +574,6 @@ function verifyKey(key, auto)
         pcall(post, "/stop", { key = key, sid = data.sid })
         return fail("Server tidak mengirim script, hubungi admin")
     end
-
     local fn, lerr = loadstring(data.script)
     if not fn then
         pcall(post, "/stop", { key = key, sid = data.sid })
@@ -652,20 +583,22 @@ function verifyKey(key, auto)
     state.failures = 0
     if Prefs.remember then writeFile(CONFIG.KEYFILE, key) else removeFile(CONFIG.KEYFILE) end
 
-    local remain
-    if data.expires_at and data.now then remain = data.expires_at - data.now end
+    local remain = (data.expires_at and data.now) and (data.expires_at - data.now) or nil
+    local tn = tostring(data.tier_name or "")
     if remain then
-        setStatus("Terverifikasi. Sisa lisensi " .. fmtDur(remain), "ok")
-        notify("Lisensi aktif. Sisa " .. fmtDur(remain))
-        if remain > 0 and remain < 3 * 86400 then
-            task.delay(4, function() notify("Perhatian: lisensi tinggal " .. fmtDur(remain)) end)
-        end
-        if remain > 660 then
-            task.delay(remain - 600, function() notify("Lisensi habis 10 menit lagi") end)
-        end
+        setStatus(("Terverifikasi (%s). Sisa lisensi %s"):format(tn, fmtDur(remain)), "ok")
+        notify(("Lisensi %s aktif. Sisa %s"):format(tn, fmtDur(remain)))
+        if remain > 0 and remain < 3 * 86400 then task.delay(4, function() notify("Perhatian: lisensi tinggal " .. fmtDur(remain)) end) end
+        if remain > 660 then task.delay(remain - 600, function() notify("Lisensi habis 10 menit lagi") end) end
     else
-        setStatus("Terverifikasi. Lisensi permanen", "ok")
-        notify("Lisensi permanen aktif")
+        setStatus("Terverifikasi (" .. tn .. "). Lisensi permanen", "ok")
+        notify("Lisensi " .. tn .. " permanen aktif")
+    end
+    if data.loader_latest and data.loader_latest ~= CONFIG.VERSION then
+        task.delay(2, function() notify("Loader versi baru tersedia: " .. tostring(data.loader_latest)) end)
+    end
+    if type(data.ann) == "string" and data.ann ~= "" then
+        task.delay(6, function() notify(data.ann) end)
     end
 
     task.wait(0.7)
@@ -675,7 +608,7 @@ function verifyKey(key, auto)
     end
     state.busy = false
     destroyGui()
-    G.__KnearViaLoader = true -- beri tahu script utama: jalan lewat loader (tidak perlu salinan autoexec sendiri)
+    G.__KnearViaLoader = true
     local ok, e = pcall(fn)
     if not ok then warn("[K NEAR] " .. tostring(e)) end
 end
@@ -684,7 +617,6 @@ end
 -- Mulai
 ---------------------------------------------------------------------
 buildGui()
-
 if not HWID then
     setStatus("HWID perangkat tidak tersedia, executor tidak didukung", "bad")
 elseif not req then
@@ -692,15 +624,12 @@ elseif not req then
 else
     local saved = readFile(CONFIG.KEYFILE)
     if saved and Prefs.remember then
-        saved = string.upper((saved:gsub("%s", "")))
+        saved = cleanKey(saved)
         KeyBox.Text = saved
-        -- masuk otomatis dengan hitung mundur, bisa dibatalkan (Ganti key / ketuk Verifikasi / mengubah isi key)
         local token = state.autoToken
         task.spawn(function()
-            task.wait(0.2) -- biarkan event perubahan Text dari kode ini lewat dulu, baru pantau ketikan pengguna
-            if Gui then
-                track(KeyBox:GetPropertyChangedSignal("Text"):Connect(function() state.autoToken = state.autoToken + 1 end))
-            end
+            task.wait(0.2)
+            if Gui then track(KeyBox:GetPropertyChangedSignal("Text"):Connect(function() state.autoToken = state.autoToken + 1 end)) end
             for i = 2, 1, -1 do
                 if token ~= state.autoToken or not Gui then return end
                 setStatus(("Key tersimpan ditemukan. Masuk otomatis dalam %d detik..."):format(i), "info")
