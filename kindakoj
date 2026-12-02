@@ -496,6 +496,10 @@ local function setBusy(b)
 end
 local function fail(msg)
     state.lastError = msg
+    if not Gui then -- mode diam-diam gagal: baru munculkan GUI
+        buildGui()
+        if KeyBox and state.lastKey then KeyBox.Text = state.lastKey end
+    end
     setStatus(msg, "bad")
     shake()
     setBusy(false)
@@ -539,6 +543,7 @@ end
 function verifyKey(key, auto)
     if state.busy then return end
     key = cleanKey(key)
+    state.lastKey = key
     if not validKey(key) then return end
     local wait_ = state.cooldownUntil - os.clock()
     if wait_ > 0 then setStatus(("Terlalu banyak percobaan gagal. Tunggu %d detik."):format(math.ceil(wait_)), "warn") return end
@@ -616,28 +621,21 @@ end
 ---------------------------------------------------------------------
 -- Mulai
 ---------------------------------------------------------------------
-buildGui()
-if not HWID then
-    setStatus("HWID perangkat tidak tersedia, executor tidak didukung", "bad")
-elseif not req then
-    setStatus("Executor tidak mendukung request HTTP", "bad")
+local saved = (HWID and req and Prefs.remember) and readFile(CONFIG.KEYFILE) or nil
+if saved then
+    saved = cleanKey(saved)
+    if #saved < 8 or saved:find("[^%w%-]") then saved = nil end
+end
+
+if saved then
+    -- key sudah tersimpan di perangkat ini: login diam-diam, tanpa GUI & tanpa hitung mundur
+    task.spawn(function() verifyKey(saved, true) end)
 else
-    local saved = readFile(CONFIG.KEYFILE)
-    if saved and Prefs.remember then
-        saved = cleanKey(saved)
-        KeyBox.Text = saved
-        local token = state.autoToken
-        task.spawn(function()
-            task.wait(0.2)
-            if Gui then track(KeyBox:GetPropertyChangedSignal("Text"):Connect(function() state.autoToken = state.autoToken + 1 end)) end
-            for i = 2, 1, -1 do
-                if token ~= state.autoToken or not Gui then return end
-                setStatus(("Key tersimpan ditemukan. Masuk otomatis dalam %d detik..."):format(i), "info")
-                task.wait(1)
-            end
-            if token ~= state.autoToken or not Gui then return end
-            verifyKey(saved, true)
-        end)
+    buildGui()
+    if not HWID then
+        setStatus("HWID perangkat tidak tersedia, executor tidak didukung", "bad")
+    elseif not req then
+        setStatus("Executor tidak mendukung request HTTP", "bad")
     else
         setStatus("Masukkan key untuk melanjutkan", "info")
     end
