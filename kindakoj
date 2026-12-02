@@ -32,7 +32,13 @@ local SHA_K = {
 0x19a4c116,0x1e376c08,0x2748774c,0x34b0bcb5,0x391c0cb3,0x4ed8aa4a,0x5b9cca4f,0x682e6ff3,0x748f82ee,0x78a5636f,0x84c87814,0x8cc70208,0x90befffa,0xa4506ceb,0xbef9a3f7,0xc67178f2,
 }
 local SHA_H = { 0x6a09e667,0xbb67ae85,0x3c6ef372,0xa54ff53a,0x510e527f,0x9b05688c,0x1f83d9ab,0x5be0cd19 }
-local function sha256(msg)
+-- BEGIN CRYPTO (diuji terpisah: tests/crypto.test.py memuat blok ini apa adanya)
+local function tohex(s) return (s:gsub(".", function(c) return string.format("%02x", c:byte()) end)) end
+local function fromhex(h)
+    if #h % 2 ~= 0 or h:find("[^0-9a-f]") then return nil end
+    return (h:gsub("%x%x", function(x) return string.char(tonumber(x, 16)) end))
+end
+local function sha256raw(msg)
     local band, bxor, bnot, rrot, rshift = bit32.band, bit32.bxor, bit32.bnot, bit32.rrotate, bit32.rshift
     local len = #msg
     msg = msg .. "\128" .. string.rep("\0", (55 - len) % 64) .. string.pack(">I8", len * 8)
@@ -54,10 +60,127 @@ local function sha256(msg)
         local v = { a, b, c, d, e, f, g, hh }
         for i = 1, 8 do h[i] = (h[i] + v[i]) % M end
     end
-    local out = {}
-    for i = 1, 8 do out[i] = string.format("%08x", h[i]) end
-    return table.concat(out)
+    return string.pack(">I4I4I4I4I4I4I4I4", table.unpack(h))
 end
+local function sha256(msg) return tohex(sha256raw(msg)) end
+
+local function xorStr(a, b)
+    local t = table.create(#a, 0)
+    for i = 1, #a do t[i] = string.char(bit32.bxor(a:byte(i), b:byte(i))) end
+    return table.concat(t)
+end
+local function hmac256(key, msg)
+    if #key > 64 then key = sha256raw(key) end
+    key = key .. string.rep("\0", 64 - #key)
+    return sha256raw(xorStr(key, string.rep("\x5c", 64)) .. sha256raw(xorStr(key, string.rep("\x36", 64)) .. msg))
+end
+local function pbkdf2(pw, salt, iter) -- PBKDF2-HMAC-SHA256, satu blok keluaran (32 byte)
+    local u = hmac256(pw, salt .. "\0\0\0\1")
+    local t = u
+    for _ = 2, iter do
+        u = hmac256(pw, u)
+        t = xorStr(t, u)
+    end
+    return t
+end
+local function ctEqual(a, b)
+    if #a ~= #b then return false end
+    local d = 0
+    for i = 1, #a do d = bit32.bor(d, bit32.bxor(a:byte(i), b:byte(i))) end
+    return d == 0
+end
+
+-- AES-256 (hanya arah enkripsi; dipakai untuk mode CTR). S-box dihitung dari definisi GF(2^8), bukan diketik tangan.
+local AES = {}
+do
+    local bxor, band, lshift, rshift = bit32.bxor, bit32.band, bit32.lshift, bit32.rshift
+    local sbox, p, q = {}, 1, 1
+    repeat
+        p = band(bxor(p, lshift(p, 1), (band(p, 0x80) ~= 0) and 0x11B or 0), 0xFF)
+        q = bxor(q, lshift(q, 1)); q = bxor(q, lshift(q, 2)); q = bxor(q, lshift(q, 4)); q = band(q, 0xFF)
+        if band(q, 0x80) ~= 0 then q = bxor(q, 0x09) end
+        local function rotl8(x, n) return band(bxor(lshift(x, n), rshift(x, 8 - n)), 0xFF) end
+        sbox[p] = bxor(q, rotl8(q, 1), rotl8(q, 2), rotl8(q, 3), rotl8(q, 4), 0x63)
+    until p == 1
+    sbox[0] = 0x63
+    local function xtime(x) return band(bxor(lshift(x, 1), (band(x, 0x80) ~= 0) and 0x1B or 0), 0xFF) end
+    function AES.expand(key32) -- 32 byte -> 240 byte round keys (indeks 0..239)
+        local rk = {}
+        for i = 0, 31 do rk[i] = key32:byte(i + 1) end
+        local rcon = 1
+        for i = 8, 59 do
+            local t0, t1, t2, t3 = rk[4 * (i - 1)], rk[4 * (i - 1) + 1], rk[4 * (i - 1) + 2], rk[4 * (i - 1) + 3]
+            if i % 8 == 0 then
+                t0, t1, t2, t3 = bxor(sbox[t1], rcon), sbox[t2], sbox[t3], sbox[t0]
+                rcon = xtime(rcon)
+            elseif i % 8 == 4 then
+                t0, t1, t2, t3 = sbox[t0], sbox[t1], sbox[t2], sbox[t3]
+            end
+            rk[4 * i], rk[4 * i + 1] = bxor(rk[4 * (i - 8)], t0), bxor(rk[4 * (i - 8) + 1], t1)
+            rk[4 * i + 2], rk[4 * i + 3] = bxor(rk[4 * (i - 8) + 2], t2), bxor(rk[4 * (i - 8) + 3], t3)
+        end
+        return rk
+    end
+    function AES.block(rk, input) -- input: tabel 0..15 -> tabel 0..15
+        local s = {}
+        for i = 0, 15 do s[i] = bxor(input[i], rk[i]) end
+        for round = 1, 14 do
+            local n = {}
+            for c = 0, 3 do for r = 0, 3 do n[r + 4 * c] = sbox[s[r + 4 * ((c + r) % 4)]] end end -- SubBytes + ShiftRows
+            if round < 14 then
+                for c = 0, 3 do
+                    local a0, a1, a2, a3 = n[4 * c], n[4 * c + 1], n[4 * c + 2], n[4 * c + 3]
+                    local b0, b1, b2, b3 = xtime(a0), xtime(a1), xtime(a2), xtime(a3)
+                    n[4 * c] = bxor(b0, b1, a1, a2, a3)
+                    n[4 * c + 1] = bxor(a0, b1, b2, a2, a3)
+                    n[4 * c + 2] = bxor(a0, a1, b2, b3, a3)
+                    n[4 * c + 3] = bxor(b0, a0, a1, a2, b3)
+                end
+            end
+            for i = 0, 15 do s[i] = bxor(n[i], rk[16 * round + i]) end
+        end
+        return s
+    end
+    function AES.ctr(key32, nonce16, data) -- enkripsi = dekripsi
+        local rk, ctr, out = AES.expand(key32), {}, {}
+        for i = 0, 15 do ctr[i] = nonce16:byte(i + 1) end
+        for off = 1, #data, 16 do
+            local ks = AES.block(rk, ctr)
+            for i = 0, math.min(15, #data - off) do out[#out + 1] = string.char(bxor(data:byte(off + i), ks[i])) end
+            for i = 15, 0, -1 do ctr[i] = (ctr[i] + 1) % 256 if ctr[i] ~= 0 then break end end
+        end
+        return table.concat(out)
+    end
+end
+
+-- Key file v2: AES-256-CTR + HMAC-SHA256 (encrypt-then-MAC). Kunci diturunkan dari HWID lewat PBKDF2 (KF_ITER putaran),
+-- kunci enkripsi dan kunci MAC dipisah. Nonce deterministik dari HMAC(plaintext) (gaya SIV): tidak butuh RNG, dan
+-- nonce tidak pernah berulang untuk plaintext berbeda.
+local KF_ITER = 2000
+local KF_SALT = "knear-keyfile-v2"
+local KFC = {}
+local function kfKeys(hwid)
+    if KFC.h == hwid then return KFC.e, KFC.m end
+    local master = pbkdf2(tostring(hwid), KF_SALT, KF_ITER)
+    KFC.h, KFC.e, KFC.m = hwid, hmac256(master, "enc"), hmac256(master, "mac")
+    return KFC.e, KFC.m
+end
+local function kfEncV2(hwid, key)
+    local ke, km = kfKeys(hwid)
+    local nonce = hmac256(km, "nonce|" .. key):sub(1, 16)
+    local ct = AES.ctr(ke, nonce, key)
+    return "K2:" .. tohex(nonce .. ct .. hmac256(km, "tag|" .. nonce .. ct))
+end
+local function kfDecV2(hwid, hx)
+    if #hx > 400 then return nil end
+    local raw = fromhex(hx)
+    if not raw or #raw < 16 + 1 + 32 then return nil end
+    local nonce, ct, tag = raw:sub(1, 16), raw:sub(17, #raw - 32), raw:sub(#raw - 31)
+    local ke, km = kfKeys(hwid)
+    if not ctEqual(hmac256(km, "tag|" .. nonce .. ct), tag) then return nil end
+    return AES.ctr(ke, nonce, ct)
+end
+-- END CRYPTO
 
 local function getHwid()
     local raw
@@ -186,30 +309,28 @@ end
 
 local HWID = getHwid()
 
--- Key file diikat ke HWID: disalin ke perangkat lain isinya jadi sampah, dan key tidak tergeletak sebagai teks biasa
-local function kfPad(n)
-    local parts, seed, len = {}, tostring(HWID) .. "|knear-keyfile", 0
+-- Key file: format K2 = AES-256-CTR + HMAC-SHA256, kunci turunan HWID (PBKDF2). Disalin ke perangkat lain: MAC gagal -> ditolak.
+-- Catatan jujur: HWID bisa dihitung oleh proses lain di perangkat yang sama, jadi ini melindungi file saat disalin/dibaca
+-- di luar perangkat, bukan dari malware yang sudah berjalan sebagai Anda.
+local function kfEnc(key) return kfEncV2(HWID, key) end
+local function kfDecLegacyXor(hx) -- format K1 lama (XOR); hanya dibaca, file ditulis ulang sebagai K2 setelah verifikasi sukses
+    if #hx % 2 ~= 0 or #hx > 200 or hx:find("[^0-9a-f]") then return nil end
+    local n, parts, seed, len = #hx // 2, {}, tostring(HWID) .. "|knear-keyfile", 0
     while len < n do
         seed = sha256(seed)
         parts[#parts + 1] = seed
         len = len + #seed
     end
-    return table.concat(parts)
-end
-local function kfEnc(key)
-    local pad, t = kfPad(#key), {}
-    for i = 1, #key do t[i] = string.format("%02x", bit32.bxor(key:byte(i), pad:byte(i))) end
-    return "K1:" .. table.concat(t)
+    local pad, out = table.concat(parts), {}
+    for i = 1, n do out[i] = string.char(bit32.bxor(tonumber(hx:sub(i * 2 - 1, i * 2), 16), pad:byte(i))) end
+    return table.concat(out)
 end
 local function kfDec(txt)
     txt = tostring(txt):gsub("%s", "")
-    if txt:sub(1, 3) ~= "K1:" then return txt end -- file lama (teks biasa), diganti format baru saat verifikasi sukses
-    local hx = txt:sub(4)
-    if #hx % 2 ~= 0 or #hx > 200 or hx:find("[^0-9a-f]") then return nil end
-    local n = #hx // 2
-    local pad, out = kfPad(n), {}
-    for i = 1, n do out[i] = string.char(bit32.bxor(tonumber(hx:sub(i * 2 - 1, i * 2), 16), pad:byte(i))) end
-    return table.concat(out)
+    local tag = txt:sub(1, 3)
+    if tag == "K2:" then return kfDecV2(HWID, txt:sub(4)) end
+    if tag == "K1:" then return kfDecLegacyXor(txt:sub(4)) end
+    return txt -- file lama (teks biasa), diganti format K2 saat verifikasi sukses
 end
 local Gui, Win, Bubble, KeyBox, VerifyBtn
 local Conns = {}
