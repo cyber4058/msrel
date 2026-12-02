@@ -185,6 +185,32 @@ local function guiParent()
 end
 
 local HWID = getHwid()
+
+-- Key file diikat ke HWID: disalin ke perangkat lain isinya jadi sampah, dan key tidak tergeletak sebagai teks biasa
+local function kfPad(n)
+    local parts, seed, len = {}, tostring(HWID) .. "|knear-keyfile", 0
+    while len < n do
+        seed = sha256(seed)
+        parts[#parts + 1] = seed
+        len = len + #seed
+    end
+    return table.concat(parts)
+end
+local function kfEnc(key)
+    local pad, t = kfPad(#key), {}
+    for i = 1, #key do t[i] = string.format("%02x", bit32.bxor(key:byte(i), pad:byte(i))) end
+    return "K1:" .. table.concat(t)
+end
+local function kfDec(txt)
+    txt = tostring(txt):gsub("%s", "")
+    if txt:sub(1, 3) ~= "K1:" then return txt end -- file lama (teks biasa), diganti format baru saat verifikasi sukses
+    local hx = txt:sub(4)
+    if #hx % 2 ~= 0 or #hx > 200 or hx:find("[^0-9a-f]") then return nil end
+    local n = #hx // 2
+    local pad, out = kfPad(n), {}
+    for i = 1, n do out[i] = string.char(bit32.bxor(tonumber(hx:sub(i * 2 - 1, i * 2), 16), pad:byte(i))) end
+    return table.concat(out)
+end
 local Gui, Win, Bubble, KeyBox, VerifyBtn
 local Conns = {}
 local function track(c) Conns[#Conns + 1] = c return c end
@@ -586,7 +612,7 @@ function verifyKey(key, auto)
     end
 
     state.failures = 0
-    if Prefs.remember then writeFile(CONFIG.KEYFILE, key) else removeFile(CONFIG.KEYFILE) end
+    if Prefs.remember then writeFile(CONFIG.KEYFILE, kfEnc(key)) else removeFile(CONFIG.KEYFILE) end
 
     local remain = (data.expires_at and data.now) and (data.expires_at - data.now) or nil
     local tn = tostring(data.tier_name or "")
@@ -623,7 +649,10 @@ end
 ---------------------------------------------------------------------
 local saved = (HWID and req and Prefs.remember) and readFile(CONFIG.KEYFILE) or nil
 if saved then
-    saved = cleanKey(saved)
+    saved = kfDec(saved)
+    saved = saved and cleanKey(saved)
+end
+if saved then
     if #saved < 8 or saved:find("[^%w%-]") then saved = nil end
 end
 
