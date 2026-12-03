@@ -641,6 +641,18 @@ local function setBusy(b)
         end)
     end
 end
+-- petunjuk langkah berikutnya per kode jawaban server (pesan server tetap ditampilkan apa adanya di baris pertama)
+local HINT = {
+    invalid = "Periksa penulisan key, atau ambil key baru lewat Discord.",
+    revoked = "Key ini diblokir. Hubungi admin lewat Discord.",
+    expired = "Masa aktif habis. Perpanjang atau ambil key baru lewat Discord.",
+    hwid_mismatch = "Key terdaftar di perangkat lain. Tekan Reset HWID (jumlah reset dibatasi).",
+    banned = "Perangkat ini diblokir. Hubungi admin lewat Discord.",
+    in_use = "Key sedang aktif di sesi lain. Tutup sesi itu, tunggu sebentar, lalu coba lagi.",
+    maintenance = "Server sedang perawatan. Coba lagi beberapa menit lagi.",
+    rate = "Terlalu banyak permintaan. Tunggu sebentar lalu coba lagi.",
+}
+local NET_HINT = "Periksa koneksi internet lalu coba lagi. Kalau terus gagal, tekan \"Salin info debug\" dan kirim ke admin."
 local function fail(msg)
     state.lastError = msg
     if not Gui then -- mode diam-diam gagal: baru munculkan GUI
@@ -650,6 +662,19 @@ local function fail(msg)
     setStatus(msg, "bad")
     shake()
     setBusy(false)
+end
+local function cooldownCountdown()
+    if state.cdRun then return end
+    state.cdRun = true
+    task.spawn(function()
+        while Gui and state.cooldownUntil - os.clock() > 0 do
+            if not (Status.label and Status.label.Text:sub(1, 14) == "Terlalu banyak") then break end -- status lain sudah menggantikan
+            setStatus(("Terlalu banyak percobaan gagal. Tunggu %d detik."):format(math.ceil(state.cooldownUntil - os.clock())), "warn")
+            task.wait(1)
+        end
+        if Gui and Status.label and Status.label.Text:sub(1, 14) == "Terlalu banyak" then setStatus("Silakan coba lagi", "info") end
+        state.cdRun = false
+    end)
 end
 local function cleanKey(k) return string.upper((tostring(k or ""):gsub("%s", ""))) end
 local function validKey(key)
@@ -693,7 +718,11 @@ function verifyKey(key, auto)
     state.lastKey = key
     if not validKey(key) then return end
     local wait_ = state.cooldownUntil - os.clock()
-    if wait_ > 0 then setStatus(("Terlalu banyak percobaan gagal. Tunggu %d detik."):format(math.ceil(wait_)), "warn") return end
+    if wait_ > 0 then
+        setStatus(("Terlalu banyak percobaan gagal. Tunggu %d detik."):format(math.ceil(wait_)), "warn")
+        cooldownCountdown()
+        return
+    end
     setBusy(true)
     setStatus("Memverifikasi key...", "info")
 
@@ -713,14 +742,15 @@ function verifyKey(key, auto)
             task.wait(2.5 * attempt)
         end
     end
-    if not data then return fail("Gagal terhubung ke server: " .. tostring(err)) end
+    if not data then return fail("Gagal terhubung ke server: " .. tostring(err) .. "\n" .. NET_HINT) end
     if not data.ok then
         if data.code ~= "maintenance" and data.code ~= "rate" and data.code ~= "in_use" then
             state.failures = state.failures + 1
             if state.failures >= 5 then state.failures = 0 state.cooldownUntil = os.clock() + 20 end
         end
         if FATAL[data.code] then removeFile(CONFIG.KEYFILE) end
-        return fail(tostring(data.msg or data.code or "Verifikasi gagal"))
+        local hint = HINT[data.code]
+        return fail(tostring(data.msg or data.code or "Verifikasi gagal") .. (hint and ("\n" .. hint) or ""))
     end
     if type(data.script) ~= "string" or #data.script < 10 then
         pcall(post, "/stop", { key = key, sid = data.sid })
